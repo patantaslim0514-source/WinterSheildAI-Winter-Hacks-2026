@@ -1,6 +1,7 @@
 """API contract tests for FogSafe Lambda handler and scheduled checker."""
 
 from datetime import datetime, timezone
+import io
 import json
 import os
 import sys
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from app import app as wsgi_app  # noqa: E402
 from src.lambda_handler import lambda_handler  # noqa: E402
 from src.scheduled_check import lambda_handler as scheduled_handler  # noqa: E402
 import src.storage as storage_mod  # noqa: E402
@@ -172,6 +174,26 @@ class TestLambdaHandler(unittest.TestCase):
                     self.assertEqual(sched_res["status"], "ok")
                     self.assertEqual(sched_res["checked_routes"], 1)
                     self.assertEqual(sched_res["alerts_created"], 1)
+
+    def test_wsgi_entrypoint_handles_api_prefix(self):
+        captured = {}
+
+        def start_response(status, headers):
+            captured["status"] = status
+            captured["headers"] = dict(headers)
+
+        environ = {
+            "REQUEST_METHOD": "GET",
+            "PATH_INFO": "/api/health",
+            "QUERY_STRING": "",
+            "CONTENT_LENGTH": "0",
+            "wsgi.input": io.BytesIO(b""),
+        }
+        chunks = list(wsgi_app(environ, start_response))
+        payload = json.loads(b"".join(chunks).decode("utf-8"))
+        self.assertTrue(captured["status"].startswith("200"))
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["service"], "WinterShield AI API")
 
 
 if __name__ == "__main__":
