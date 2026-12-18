@@ -2,10 +2,13 @@
 
 **Tagline:** *See the Risk. Plan the Journey. Stay Safe All Winter.*
 
-WinterShield AI is a winter safety platform combining three integrated modules:
-- **FogSafe**: Route-based fog & visibility risk analysis, interactive route map, hourly forecasts, and driving safety recommendations.
-- **ClearAir**: Winter air quality comparison (`US AQI`, `PM2.5`, `PM10`), freshness warnings, and student outdoor practice advisability.
-- **Cold Wave Assistance**: Temperature monitoring, cold-weather alerts, layered clothing advice, vulnerable-person check-in reminders, and nearby shelter lookup.
+**Team:** Innovatrix  
+**Participation:** Solo Developer – Amazon Winter Hacks 2026
+
+WinterShield AI is a unified winter safety platform combining three integrated modules:
+- **FogSafe**: Route-based fog & visibility risk analysis, interactive OpenStreetMap route map, hourly visibility/temperature forecasts, and driving safety recommendations.
+- **ClearAir**: Smart winter air quality comparison (`US AQI`, `PM2.5`, `PM10`), reading freshness warnings, and student outdoor practice advisability.
+- **Cold Wave Assistance**: Temperature monitoring, cold-weather alerts, layered clothing advice, vulnerable-person check-in reminders (stored in DynamoDB + SNS notifications), and nearby shelter lookup.
 
 ---
 
@@ -13,16 +16,16 @@ WinterShield AI is a winter safety platform combining three integrated modules:
 
 | Layer | Technology | Location |
 |---|---|---|
-| Frontend UI | React.js, CSS, Vite, Leaflet (OpenStreetMap) | `frontend/` |
-| Backend API | Python 3.12 AWS Lambda (`GET /health`, `GET /weather`, `POST /analyze-route`, `GET /forecast`, `POST /save-route`, `GET /alerts`) | `backend/src/` |
+| Frontend UI | React.js, CSS, Vite, Leaflet (OpenStreetMap), Lucide Icons | `frontend/` |
+| Backend API | Python 3.12 AWS Lambda (`GET /health`, `GET /weather`, `POST /analyze-route`, `GET /forecast`, `POST /save-route`, `GET /alerts`, `GET /air-quality`, `POST /air-quality/compare`, `GET /cold-wave`, `GET/POST /cold-wave/checkins`) | `backend/src/` |
 | AWS Infrastructure | API Gateway (HTTP API), AWS Lambda, DynamoDB, Amazon SNS, Amazon EventBridge, AWS Amplify | `infrastructure/` |
-| Weather & Routing | Open-Meteo Forecast & Geocoding APIs, OpenStreetMap Nominatim & OSRM | `backend/src/weather_client.py`, `backend/src/routing_client.py` |
+| Weather, Air Quality & Routing | Open-Meteo Forecast, Geocoding & Air Quality APIs, OpenStreetMap Nominatim, OSRM & Overpass | `backend/src/` |
 
 ---
 
 ## Fog-Risk Thresholds (Initial Project Design)
 
-> **Disclaimer:** These thresholds are initial FogSafe project-design thresholds, **not** official road-safety standards. FogSafe uses weather model estimates and makes no claim of live roadside visibility sensors.
+> **Disclaimer:** These thresholds are initial project-design thresholds, **not** official road-safety standards. WinterShield AI uses weather model estimates and makes no claim of live roadside visibility sensors.
 
 | Visibility | Estimated Risk |
 |---|---|
@@ -32,7 +35,7 @@ WinterShield AI is a winter safety platform combining three integrated modules:
 | Below 500 metres | **Very High** |
 | Missing / Unavailable | **Unavailable** (explicitly reported; never invented) |
 
-FogSafe also checks relative humidity, WMO weather codes (e.g., fog/drizzle/rain), forecast time, and data freshness (`90` minutes default stale threshold).
+WinterShield AI also evaluates relative humidity, WMO weather codes (e.g., fog/drizzle/rain), forecast time, and data freshness (`90` minutes default stale threshold).
 
 ---
 
@@ -41,8 +44,7 @@ FogSafe also checks relative humidity, WMO weather codes (e.g., fog/drizzle/rain
 ### 1. Run the Python Backend (wraps the exact AWS Lambda handler)
 
 ```bash
-cd backend
-python local_server.py
+py backend/local_server.py
 ```
 
 The API listens on `http://127.0.0.1:8000` and uses local JSON storage (`.local_data.json`) when AWS DynamoDB/SNS environment variables are not set.
@@ -68,14 +70,10 @@ cd frontend
 npm test
 ```
 
-Covers missing location validation, valid route & low risk, high-risk warning, stale-data warning, unavailable visibility handling, Weather API unavailable (`502`), and AWS/Backend API unavailable.
-
-### Backend Unit & API Contract Tests (Pytest)
+### Backend Unit & API Contract Tests (`unittest`)
 
 ```bash
-cd backend
-pip install -r requirements.txt
-pytest
+py -m unittest discover -s backend/tests -v
 ```
 
 ---
