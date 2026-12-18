@@ -33,9 +33,7 @@ SNS_TOPIC_ARN = os.environ.get("SNS_TOPIC_ARN", "")
 AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
 LOCAL_STORAGE_PATH = os.environ.get(
     "FOGSAFE_LOCAL_STORAGE_PATH",
-    "/tmp/wintershield_data.json"
-    if os.environ.get("VERCEL")
-    else os.path.join(os.path.dirname(os.path.dirname(__file__)), ".local_data.json"),
+    os.path.join(os.path.dirname(os.path.dirname(__file__)), ".local_data.json"),
 )
 
 # Initial project-design fog risk thresholds (metres).
