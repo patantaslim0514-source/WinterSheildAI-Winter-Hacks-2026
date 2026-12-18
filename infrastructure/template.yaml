@@ -1,0 +1,218 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  WinterShield AI - Smart Fog (FogSafe), Air Quality (ClearAir), and Cold Wave Assistance.
+  Deploys API Gateway, AWS Lambda functions, DynamoDB tables, Amazon SNS topic,
+  and an Amazon EventBridge scheduled check rule.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional email address to subscribe to FogSafe SNS fog-risk alerts.
+  StaleDataMinutes:
+    Type: Number
+    Default: 90
+    Description: Age threshold in minutes before weather data is marked stale.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 20
+    MemorySize: 256
+    CodeUri: ../backend/
+    Environment:
+      Variables:
+        SAVED_ROUTES_TABLE: !Ref FogSafeSavedRoutesTable
+        ALERTS_TABLE: !Ref FogSafeAlertsTable
+        COLD_WAVE_TABLE: !Ref FogSafeColdWaveTable
+        SNS_TOPIC_ARN: !Ref FogSafeAlertsTopic
+        FOGSAFE_STALE_MINUTES: !Ref StaleDataMinutes
+
+Resources:
+  FogSafeHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - X-Amz-Date
+          - X-Api-Key
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+
+  FogSafeSavedRoutesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-saved-routes'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: route_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: route_id
+          KeyType: HASH
+
+  FogSafeAlertsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-alerts'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: alert_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: alert_id
+          KeyType: HASH
+
+  FogSafeColdWaveTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-cold-checkins'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: checkin_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: checkin_id
+          KeyType: HASH
+
+  FogSafeAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${AWS::StackName}-fog-alerts'
+      DisplayName: WinterShield AI Alerts
+
+  FogSafeAlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref FogSafeAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  FogSafeApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src.lambda_handler.lambda_handler
+      Description: Handles FogSafe REST/HTTP API requests via API Gateway.
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FogSafeSavedRoutesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FogSafeAlertsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FogSafeColdWaveTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt FogSafeAlertsTopic.TopicName
+      Events:
+        HealthRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /health
+            Method: GET
+        WeatherRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /weather
+            Method: GET
+        AnalyzeRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /analyze-route
+            Method: POST
+        ForecastRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /forecast
+            Method: GET
+        SaveRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /save-route
+            Method: POST
+        AlertsRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /alerts
+            Method: GET
+        AirQualityRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /air-quality
+            Method: GET
+        AirQualityCompareRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /air-quality/compare
+            Method: POST
+        ColdWaveRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /cold-wave
+            Method: GET
+        ColdWaveCheckinsPostRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /cold-wave/checkins
+            Method: POST
+        ColdWaveCheckinsGetRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogSafeHttpApi
+            Path: /cold-wave/checkins
+            Method: GET
+
+  FogSafeScheduledCheckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: src.scheduled_check.lambda_handler
+      Description: Periodically checks saved routes for high fog risk via EventBridge and notifies via SNS.
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref FogSafeSavedRoutesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FogSafeAlertsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt FogSafeAlertsTopic.TopicName
+      Events:
+        PeriodicFogCheck:
+          Type: Schedule
+          Properties:
+            Name: !Sub '${AWS::StackName}-periodic-fog-check'
+            Description: Runs every 30 minutes to evaluate saved travel routes for fog risk.
+            Schedule: rate(30 minutes)
+            Enabled: true
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL for FogSafe API Gateway endpoint (set as VITE_API_BASE_URL in frontend)
+    Value: !Sub 'https://${FogSafeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
+  SavedRoutesTableName:
+    Description: DynamoDB table storing saved travel routes
+    Value: !Ref FogSafeSavedRoutesTable
+  AlertsTableName:
+    Description: DynamoDB table storing fog alerts
+    Value: !Ref FogSafeAlertsTable
+  SnsTopicArn:
+    Description: Amazon SNS topic ARN for fog safety notifications
+    Value: !Ref FogSafeAlertsTopic
