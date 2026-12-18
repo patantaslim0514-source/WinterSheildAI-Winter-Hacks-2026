@@ -2,6 +2,7 @@
 
 **Tagline:** *See the Risk. Plan the Journey. Stay Safe All Winter.*
 
+**Live Deployment (Vercel):** https://wintersheildai-winter-hacks-2026-cz.vercel.app  
 **Team:** Innovatrix  
 **Participation:** Solo Developer – Amazon Winter Hacks 2026
 
